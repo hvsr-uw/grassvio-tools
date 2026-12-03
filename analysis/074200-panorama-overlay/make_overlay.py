@@ -12,7 +12,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.patheffects as effects
 import numpy as np
-from scipy.ndimage import map_coordinates
+from scipy.ndimage import distance_transform_edt, map_coordinates
 from scipy.spatial import cKDTree
 
 
@@ -386,7 +386,52 @@ def rectify_panorama(photo, project, lower, upper, atlas_inputs=None):
     }
 
 
-def render_full_paths(photo, project, tracks, imu_label, output, atlas_inputs):
+def fill_grass_texture(texture):
+    """Repeat actual grass patches in pixels with no map imagery."""
+    covered = texture[:, :, 3] > 0
+    if covered.all():
+        return texture.copy()
+    height, width = covered.shape
+    size = 96
+    step = size // 2
+    distance = cv.distanceTransform(covered.astype("uint8"), cv.DIST_C, 3)
+    centers = np.argwhere(distance[step:height-step, step:width-step] > step) + step
+    if not len(centers):
+        raise ValueError("The map has no sufficiently large source grass patch")
+    tree = cKDTree(centers)
+    rng = np.random.default_rng(74200)
+    edge = np.maximum(np.hanning(size), .01)
+    weights = (edge[:, None] * edge[None, :]).astype(np.float32)
+    field = np.zeros((height, width, 3), dtype=np.float32)
+    weight_sum = np.zeros((height, width), dtype=np.float32)
+    for y in range(-step, height, step):
+        for x in range(-step, width, step):
+            top, left = max(y, 0), max(x, 0)
+            bottom, right = min(y + size, height), min(x + size, width)
+            window = np.s_[top:bottom, left:right]
+            if covered[window].all():
+                continue
+            _, near = tree.query((y + step, x + step), k=min(160, len(centers)))
+            cy, cx = centers[rng.choice(np.atleast_1d(near))]
+            patch = texture[cy-step:cy+step, cx-step:cx+step, :3]
+            patch = np.rot90(patch, rng.integers(4))
+            crop = np.s_[top-y:bottom-y, left-x:right-x]
+            w = weights[crop]
+            field[window] += patch[crop] * w[:, :, None]
+            weight_sum[window] += w
+    missing = ~covered
+    fill = field[missing] / weight_sum[missing, None]
+    # Soften the color at the join from the fill side. Keep each mapped pixel.
+    edge_distance, nearest = distance_transform_edt(missing, return_indices=True)
+    border = texture[nearest[0][missing], nearest[1][missing], :3]
+    mix = np.clip(1 - edge_distance[missing] / 9, 0, 1)[:, None]
+    filled = texture.copy()
+    filled[missing, :3] = np.rint(fill * (1 - mix) + border * mix).astype(np.uint8)
+    filled[missing, 3] = 255
+    return filled
+
+
+def render_full_paths(photo, project, tracks, imu_label, output, atlas_inputs, fill_ground):
     xyz = np.concatenate([list(track.values()) for track in tracks.values()])
     lower = xyz[:, :2].min(axis=0) - [.23, .24]
     upper = xyz[:, :2].max(axis=0) + [.24, .29]
@@ -403,10 +448,11 @@ def render_full_paths(photo, project, tracks, imu_label, output, atlas_inputs):
     fig.text(.087, .897, "Top-down view in the same world coordinates",
              size=11, color="#45536A")
 
+    background = []
     for ax in (overview, detail):
         ax.set_facecolor("#F7F9FB")
-        ax.imshow(texture, extent=(lower[0], upper[0], lower[1], upper[1]),
-                  origin="lower", zorder=1, alpha=.9)
+        background.append(ax.imshow(texture, extent=(lower[0], upper[0], lower[1], upper[1]),
+                                    origin="lower", zorder=1, alpha=.9))
         draw_world(ax, tracks, imu_label, project, over_photo=True)
         ax.set_title("Full recorded paths" if ax is overview else "Detail near the start",
                      loc="left", fontsize=12, weight="bold", color="#172335", pad=10)
@@ -423,13 +469,26 @@ def render_full_paths(photo, project, tracks, imu_label, output, atlas_inputs):
                frameon=False, ncol=3, fontsize=10, handlelength=2.8)
     imagery = ("Ground imagery uses the original panorama and archived RGB charts."
                if atlas_inputs is not None else "Ground imagery uses the original panorama.")
-    fig.text(.087, .073, imagery + " Blank areas have no mapped texture.",
-             fontsize=9, color="#45536A")
+    coverage_note = fig.text(.087, .073, imagery + " Blank areas have no mapped texture.",
+                             fontsize=9, color="#45536A")
     fig.text(.087, .045, "RGB-D loses tracking after frame 150 and picks up again at 250. That gap stays open.",
              fontsize=9, color="#45536A")
     fig.savefig(output / "074200-full-path-panorama.png", dpi=180)
     fig.savefig(output / "074200-full-path-panorama.jpg", dpi=135,
                 pil_kwargs={"quality": 90, "optimize": True})
+    if fill_ground:
+        filled = fill_grass_texture(texture)
+        for layer in background:
+            layer.set_data(filled)
+        for ax in (overview, detail):
+            for label in ax.texts:
+                label.set_color("#FFFFFF")
+                label.set_path_effects([effects.withStroke(linewidth=2.2, foreground="#293445")])
+        coverage_note.remove()
+        fig.savefig(output / "074200-filled-grass-overlay.png", dpi=180)
+        fig.savefig(output / "074200-filled-grass-overlay.jpg", dpi=135,
+                    pil_kwargs={"quality": 90, "optimize": True})
+        ground_coverage["presentation_fill_pixels"] = int(np.count_nonzero(texture[:, :, 3] == 0))
     plt.close(fig)
     return {
         "bounds_xy_m": [lower.round(4).tolist(), upper.round(4).tolist()],
@@ -439,7 +498,7 @@ def render_full_paths(photo, project, tracks, imu_label, output, atlas_inputs):
     }
 
 
-def make_overlay(data, output, world_csv):
+def make_overlay(data, output, world_csv, fill_ground=False):
     cv.setNumThreads(2)
     cv.setRNGSeed(740200)
     sfm = read_json(data / "sfm-world-frame.json")
@@ -519,7 +578,7 @@ def make_overlay(data, output, world_csv):
     atlas_dir = data / "atlas"
     atlas_inputs = ((sfm["grass_height_m"], camera, full_worlds, data)
                     if (atlas_dir / "atlas.json").is_file() else None)
-    full_route = render_full_paths(photo, project, full_tracks, imu_label, output, atlas_inputs)
+    full_route = render_full_paths(photo, project, full_tracks, imu_label, output, atlas_inputs, fill_ground)
     validation = {
         "recording": RECORDING,
         "panorama_size_px": [photo.shape[1], photo.shape[0]],
@@ -545,5 +604,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--imu-world-csv", type=Path,
                         help="Optional verified 074200 IMU CSV in the shared world axes")
+    parser.add_argument("--fill-ground", action="store_true",
+                        help="Also render a version with repeated grass in unmapped pixels")
     args = parser.parse_args()
-    make_overlay(args.input, args.output, args.imu_world_csv)
+    make_overlay(args.input, args.output, args.imu_world_csv, args.fill_ground)

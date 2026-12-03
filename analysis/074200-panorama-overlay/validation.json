@@ -165,6 +165,7 @@
     "ground_coverage_pixels": 523223,
     "ground_grid_pixels": 728761,
     "texture_max_optical_depth_m": 3.2,
+    "presentation_fill_pixels": 205538,
     "frame_counts": {
       "RGB-D": 14,
       "SfM": 20,

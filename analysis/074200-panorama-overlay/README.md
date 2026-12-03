@@ -2,6 +2,8 @@
 
 ![Full paths for SfM, RGB-D, and IMU on the top-down panorama](074200-full-path-panorama.jpg)
 
+The [presentation overlay with filled grass](074200-filled-grass-overlay.jpg) repeats texture sampled from the recorded grass to cover the blank areas. This fill changes only the background and is illustrative. Use the figure above to see actual mapped coverage.
+
 The full-path map projects the original panorama onto the grass plane and extends the ground texture using the archived 074200 RGB atlas, additional geometry charts, and saved frame 193. It draws every available pose in world XY. The center remains outside the accepted image coverage. The RGB-D tracking gap between frames 150 and 250 stays open.
 
 The archived SfM motion report supplies six SfM poses between frames 150 and 275 for the full-path map. Its 11 shared poses agree with the original world reconstruction to within 1.2 cm and 0.56° after applying the frame-25 world pose. The full map keeps the original poses at shared frames. The chart renderer uses the calibrated SfM poses and saved frame-to-chart homographies. It restricts texture samples to the interiors of the contributing images and to ground-plane points no farther than 3.2 m along the camera's optical axis.
@@ -37,5 +39,7 @@ Run with Python and `numpy`, `scipy`, `matplotlib`, and `opencv-python-headless`
 python analysis/074200-panorama-overlay/make_overlay.py \
   --input /path/to/074200-inputs --output /path/to/figures
 ```
+
+Add `--fill-ground` to also export the presentation overlay.
 
 The script also accepts `--imu-world-csv` for a 074200 IMU export in the shared world axes. It expects `frame,timestamp_ns,x_m,y_m,z_m` columns, a timestamp at the start of 074200, and a pose at frame 0. It translates the IMU track to the common start while preserving its direction and scale.
