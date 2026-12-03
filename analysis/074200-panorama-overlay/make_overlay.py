@@ -1,0 +1,351 @@
+"""Place the archived 074200 camera tracks on the original offline stitch."""
+
+import argparse
+import csv
+import json
+from pathlib import Path
+
+import cv2 as cv
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import matplotlib.patheffects as effects
+import numpy as np
+from scipy.spatial import cKDTree
+
+
+RECORDING = "20261119_074200.db3"
+ANCHORS = (0, 385)
+# The common world-frame comparison uses the first RGB camera as its anchor.
+# f385 supplies an independent check because the recording returns to the start.
+MAX_ANCHOR_DISAGREEMENT_PX = 8
+MAX_NEAREST_INLIER_PX = 110
+CHANNEL_STYLES = {
+    "RGB-D": ("#FFAA35", "-", 5.8, "o"),
+    "SfM": ("#28DEFF", (0, (2.5, 2.0)), 3.2, "s"),
+    "IMU": ("#FA65CF", "-", 3.6, "^"),
+}
+
+
+def read_json(path):
+    return json.loads(path.read_text())
+
+
+def through_homography(points, homography):
+    return cv.perspectiveTransform(points[None], homography)[0]
+
+
+def register_frame(sift, matcher, photo, panorama_keypoints, panorama_descriptors):
+    keypoints, descriptors = sift.detectAndCompute(photo, None)
+    forward = {
+        a.queryIdx: a.trainIdx
+        for a, b in matcher.knnMatch(descriptors, panorama_descriptors, k=2)
+        if a.distance < 0.78 * b.distance
+    }
+    reverse = {
+        a.queryIdx: a.trainIdx
+        for a, b in matcher.knnMatch(panorama_descriptors, descriptors, k=2)
+        if a.distance < 0.83 * b.distance
+    }
+    matches = [(i, j) for i, j in forward.items() if reverse.get(j) == i]
+    source = np.array([keypoints[i].pt for i, _ in matches])
+    target = np.array([panorama_keypoints[j].pt for _, j in matches])
+    if len(source) < 40:
+        raise ValueError("Too few mutual image matches to register an anchor")
+
+    # Reserve a spatially distributed quarter of the matches before fitting.
+    cells = np.floor(source / 53).astype(int)
+    holdout = (cells[:, 0] + 3 * cells[:, 1]) % 4 == 0
+    homography, training = cv.findHomography(
+        source[~holdout], target[~holdout], cv.USAC_MAGSAC,
+        3.0, maxIters=15000, confidence=0.999,
+    )
+    if homography is None:
+        raise ValueError("Could not estimate the RGB-to-panorama transform")
+    test_error = np.linalg.norm(
+        through_homography(source[holdout], homography) - target[holdout], axis=1,
+    )
+    support = source[~holdout][training.ravel().astype(bool)]
+    if len(support) < 120 or np.quantile(test_error, 0.9) > 4:
+        raise ValueError("The RGB-to-panorama transform failed held-out image validation")
+    return homography, cKDTree(support), {
+        "mutual_matches": len(matches),
+        "training_inliers": len(support),
+        "held_out_matches": len(test_error),
+        "held_out_median_error_px": round(float(np.median(test_error)), 3),
+        "held_out_p90_error_px": round(float(np.quantile(test_error, 0.9)), 3),
+    }
+
+
+def project_into_rgb(points, pose, intrinsics):
+    # P_w = R_wc P_c + t_wc; the rows below are P_c.
+    camera = (points - pose[:3, 3]) @ pose[:3, :3]
+    depth = camera[:, 2]
+    normalized = camera[:, :2] / np.where(depth > 0.07, depth, 1)[:, None]
+    x, y = normalized.T
+    radius2 = x*x + y*y
+    k1, k2, p1, p2, k3 = intrinsics["coeffs"]
+    radial = 1 + ((k3 * radius2 + k2) * radius2 + k1) * radius2
+    x, y = x * radial, y * radial
+    u = (x + 2*p1*x*y + p2*(radius2 + 2*x*x)) * intrinsics["fx"] + intrinsics["ppx"]
+    v = (y + 2*p2*x*y + p1*(radius2 + 2*y*y)) * intrinsics["fy"] + intrinsics["ppy"]
+    valid = (
+        (depth > 0.07)
+        & np.all(np.abs(normalized) < [1.05, 0.85], axis=1)
+        & (u >= 8) & (u < intrinsics["width"] - 8)
+        & (v >= 8) & (v < intrinsics["height"] - 8)
+    )
+    return np.column_stack((u, v)), valid
+
+
+def project_ground(xy, height, anchors, intrinsics, panorama_mask):
+    points = np.column_stack((xy, np.full(len(xy), height)))
+    pixels, valid, distances = [], [], []
+    for pose, homography, match_tree in anchors:
+        source, in_view = project_into_rgb(points, pose, intrinsics)
+        pixels.append(through_homography(source, homography))
+        valid.append(in_view)
+        distances.append(match_tree.query(source)[0])
+    primary, check = pixels
+    disagreement = np.linalg.norm(primary - check, axis=1)
+    # Use one pixel mapping for every line. The other anchor only checks it.
+    width, height = panorama_mask.shape[1], panorama_mask.shape[0]
+    render_valid = (
+        (primary[:, 0] >= 0) & (primary[:, 0] < width - 1)
+        & (primary[:, 1] >= 0) & (primary[:, 1] < height - 1)
+    )
+    x, y = np.rint(primary[render_valid]).astype(int).T
+    render_valid[render_valid] = panorama_mask[y, x] != 0
+    support = (
+        np.logical_and.reduce(valid) & render_valid
+        & (np.minimum(*distances) <= MAX_NEAREST_INLIER_PX)
+        & (disagreement <= MAX_ANCHOR_DISAGREEMENT_PX)
+    )
+    return primary, support, disagreement
+
+
+def imu_track(channels, origin, world_csv):
+    if world_csv is not None:
+        # Same CSV columns as the team world export. Require the original start
+        # and a timestamp in the 074200 recording before using any position.
+        with world_csv.open(newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        if not rows or int(rows[0]["frame"]) != 0:
+            raise ValueError("The 074200 world CSV must include frame 0")
+        start_s = int(rows[0]["timestamp_ns"]) / 1e9
+        # 2026-11-19 07:42 Central time, with margin for recording startup.
+        if abs(start_s - 1795092120) > 12:
+            raise ValueError("The IMU CSV does not start at the 074200 recording time")
+        frames = [int(row["frame"]) for row in rows]
+        if frames != sorted(set(frames)) or frames[-1] > 385:
+            raise ValueError("Expected unique ascending 074200 frame indices in [0, 385]")
+        xyz = np.array([[float(row[k]) for k in ("x_m", "y_m", "z_m")] for row in rows])
+        if not np.isfinite(xyz).all():
+            raise ValueError("Invalid IMU position in the world CSV")
+        # Input is already oriented in the team world axes. Align translation
+        # at frame zero only, using the same start as the two visual paths.
+        xyz += origin[:3, 3] - xyz[0]
+        return dict(zip(frames, xyz, strict=True)), "IMU (world export)"
+
+    pose = origin.copy()
+    track = {0: pose[:3, 3]}
+    for interval in channels["comparisons"]["raw_gyro"]:
+        if interval["source_frame"] != next(reversed(track)) or interval["imu_status"] != "estimated":
+            break
+        relative = np.eye(4)
+        relative[:3, :3] = interval["R_imu_source_to_target"]
+        relative[:3, 3] = interval["t_imu_source_to_target_m"]
+        pose = pose @ np.linalg.inv(relative)
+        track[interval["target_frame"]] = pose[:3, 3]
+    return track, "IMU (archived, raw gyro)"
+
+
+def track_segments(track):
+    frames = np.fromiter(track, dtype=int)
+    xy = np.array(list(track.values()))[:, :2]
+    # The visual tracks lose the connection after f150. Dense or sampled IMU
+    # input also breaks if its coverage drops for more than one 25-frame step.
+    cuts = np.flatnonzero(np.diff(frames) > 25) + 1
+    return zip(np.split(frames, cuts), np.split(xy, cuts), strict=True)
+
+
+def draw_panorama(ax, panorama, trajectories, project):
+    # Same right-hand region as the RGB-D-only figure, with the full original
+    # coordinate system preserved for all projections and the validation file.
+    ax.imshow(panorama)
+    ax.set(xlim=(1190, 2199), ylim=(1006, 208))
+    ax.set_axis_off()
+
+    metrics = {}
+    for name, track in trajectories.items():
+        color, line, weight, marker = CHANNEL_STYLES[name]
+        frames = list(track)
+        xy = np.array(list(track.values()))[:, :2]
+        pixel, visible, check_error = project(xy)
+        metrics[name] = {
+            "frames": len(frames),
+            "first_frame": frames[0],
+            "last_frame": frames[-1],
+            "visible_keyframes": {
+                str(f): uv.round(2).tolist() for f, uv, keep in zip(frames, pixel, visible) if keep
+            },
+            "worst_anchor_disagreement_at_visible_keyframes_px": round(
+                float(np.max(check_error[visible], initial=0)), 3,
+            ),
+            "path_breaks_after_frame": [
+                a for a, b in zip(frames, frames[1:]) if b - a > 25
+            ],
+        }
+        if visible.sum() < 2:
+            raise ValueError(f"The panorama supports fewer than two {name} keyframes")
+        for _, segment in track_segments(track):
+            if len(segment) < 2:
+                continue
+            # Resample the segments in world XY before projecting and clipping
+            # to verified image coverage. Never connect across a pose gap.
+            fractions = np.linspace(0, 1, 24, endpoint=False)[:, None]
+            dense = np.vstack([
+                *(left + (right - left) * fractions for left, right in zip(segment, segment[1:])),
+                segment[-1],
+            ])
+            curve, show, _ = project(dense)
+            curve[~show] = np.nan
+            path, = ax.plot(*curve.T, color=color, ls=line, lw=weight, solid_capstyle="round")
+            if name != "SfM":
+                path.set_path_effects([effects.Stroke(linewidth=weight + 2.5, foreground="#15151B"),
+                                       effects.Normal()])
+        show_markers = visible & ((np.array(frames) % 25) == 0)
+        if name != "SfM":
+            ax.plot(*pixel[show_markers].T, ls="none", marker=marker, ms=5.3,
+                    markerfacecolor=color, markeredgecolor="#15151B", markeredgewidth=0.8)
+        if name == "RGB-D":
+            for f, uv, keep in zip(frames, pixel, visible):
+                if keep and f in (100, 125, 150):
+                    ax.annotate(f"f{f}", uv, xytext=(7, -12 if f == 150 else 5),
+                                textcoords="offset points", color="white", fontsize=9,
+                                weight="semibold", path_effects=[
+                                    effects.withStroke(linewidth=2.7, foreground="#17171D")
+                                ])
+    return metrics
+
+
+def draw_world(ax, trajectories, imu_label, project):
+    for name, track in trajectories.items():
+        color, style, _, marker = CHANNEL_STYLES[name]
+        label = imu_label if name == "IMU" else name
+        for i, (_, xy) in enumerate(track_segments(track)):
+            ax.plot(*xy.T, color=color, ls=style, lw=2.0, label=label if i == 0 else None)
+            _, visible, _ = project(xy)
+            ax.plot(*xy[visible].T, ls="none", marker=marker, color=color,
+                    markeredgecolor="#172335", markeredgewidth=0.4, ms=4)
+    origin = trajectories["RGB-D"][0][:2]
+    ax.plot(*origin, marker="o", color="#263142", markerfacecolor="white", ms=5)
+    ax.annotate("Shared start", origin, xytext=(-6, -12), textcoords="offset points",
+                ha="right", fontsize=8.5, color="#263142")
+    ax.axhline(0, color="#D9DFE8", lw=.7, zorder=0)
+    ax.axvline(0, color="#D9DFE8", lw=.7, zorder=0)
+    ax.set(xlabel="World X (m)", ylabel="World Y (m)", aspect="equal")
+    ax.tick_params(labelsize=8, colors="#45536A")
+    ax.grid(color="#E7EBF0", linewidth=.6)
+    ax.set_axisbelow(True)
+    for spine in ax.spines.values():
+        spine.set_color("#CBD3DE")
+
+
+def make_overlay(data, output, world_csv):
+    cv.setNumThreads(2)
+    cv.setRNGSeed(740200)
+    sfm = read_json(data / "sfm-world-frame.json")
+    channels = read_json(data / "channels_channels.json")
+    camera = read_json(data / "rgb-camera.json")
+    if sfm["recording"] != RECORDING or channels["recording"] != RECORDING:
+        raise ValueError("Every trajectory must come from 20261119_074200")
+    if not sfm["metric_scale"]["usable"] or camera["model"] != "Inverse Brown Conrady":
+        raise ValueError("Expected usable metric SfM scale and recorded RGB calibration")
+
+    worlds = dict(zip(sfm["registered_frames"], map(np.array, sfm["sfm_poses_camera_to_world"]), strict=True))
+    origin = np.array(sfm["world_from_first_rgb_camera"])
+    if not np.allclose(origin, worlds[0], atol=1e-8):
+        raise ValueError("The archived frame-zero and world calibration poses disagree")
+    rgbd = {}
+    components = channels["rgbd_component_ids"]
+    for f, component, T in zip(
+        channels["rgbd_pose_indices"], components, channels["rgbd_poses_to_component"], strict=True,
+    ):
+        if component == components[0]:
+            rgbd[f] = (origin @ np.asarray(T))[:3, 3]
+    inertial, imu_label = imu_track(channels, origin, world_csv)
+    trajectories = {"RGB-D": rgbd, "SfM": {f: T[:3, 3] for f, T in worlds.items()}, "IMU": inertial}
+    if any(not np.allclose(track[0], origin[:3, 3], atol=1e-8) for track in trajectories.values()):
+        raise ValueError("The channels disagree at frame zero in metric world coordinates")
+
+    photo = cv.imread(str(data / "jinming_offline_panorama.png"))
+    if photo is None or photo.shape[:2] != (1007, 2200):
+        raise ValueError("Expected the 2200 by 1007 original offline panorama")
+    photo = cv.cvtColor(photo, cv.COLOR_BGR2RGB)
+    gray = cv.cvtColor(photo, cv.COLOR_RGB2GRAY)
+    mask = cv.erode((gray > 0).astype("uint8"), np.ones((9, 9), dtype="uint8"))
+    sift = cv.SIFT_create(nfeatures=14000, contrastThreshold=.018)
+    matcher = cv.BFMatcher()
+    panorama_kp, panorama_desc = sift.detectAndCompute(gray, None)
+    anchors = []
+    audit = {}
+    for frame in ANCHORS:
+        frame_rgb = cv.imread(str(data / f"rgb-{frame:06d}.png"), cv.IMREAD_GRAYSCALE)
+        if frame_rgb is None or frame_rgb.shape != (camera["height"], camera["width"]):
+            raise ValueError(f"Missing or incorrectly sized RGB anchor frame {frame}")
+        homography, tree, validation = register_frame(sift, matcher, frame_rgb, panorama_kp, panorama_desc)
+        anchors.append((worlds[frame], homography, tree))
+        audit[str(frame)] = validation
+
+    def project(xy):
+        return project_ground(xy, sfm["grass_height_m"], anchors, camera, mask)
+
+    fig = plt.figure(figsize=(11.9, 6.6), facecolor="#FFFFFF")
+    pano = fig.add_axes((.043, .131, .625, .72))
+    world = fig.add_axes((.710, .135, .246, .70))
+    fig.text(.044, .942, "074200   Camera paths on the offline panorama", size=21,
+             weight="bold", color="#172335")
+    fig.text(.044, .887, "Original panorama · route area", size=12, weight="bold", color="#172335")
+    fig.text(.71, .887, "Recorded paths in world XY", size=12, weight="bold", color="#172335")
+    metrics = draw_panorama(pano, photo, trajectories, project)
+    draw_world(world, trajectories, imu_label, project)
+    handles, labels = world.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower left", bbox_to_anchor=(.039, .069),
+               frameon=False, ncol=3, fontsize=10, handlelength=2.8)
+    fig.text(.044, .046, "The shared start is outside the image coverage. Markers in the world plot show visible poses.",
+             fontsize=9, color="#45536A")
+    fig.text(.044, .018, "Routes are projected onto the 10 cm grass plane. Gaps in visual tracking are left open.",
+             fontsize=9, color="#45536A")
+    output.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output / "074200-three-path-panorama.png", dpi=180)
+    fig.savefig(output / "074200-three-path-panorama.jpg", dpi=135,
+                pil_kwargs={"quality": 90, "optimize": True})
+    plt.close(fig)
+    validation = {
+        "recording": RECORDING,
+        "panorama_size_px": [photo.shape[1], photo.shape[0]],
+        "ground_plane_m": sfm["grass_height_m"],
+        "same_world_start": True,
+        "world_start_visible": bool(project(origin[None, :2, 3])[1][0]),
+        "panorama_primary_rgb_frame": ANCHORS[0],
+        "panorama_check_rgb_frame": ANCHORS[1],
+        "max_anchor_disagreement_px": MAX_ANCHOR_DISAGREEMENT_PX,
+        "max_nearest_anchor_match_px": MAX_NEAREST_INLIER_PX,
+        "anchor_registration": audit,
+        "imu_source": imu_label,
+        "imu_last_measured_frame": next(reversed(inertial)),
+        "tracks": metrics,
+    }
+    (output / "validation.json").write_text(json.dumps(validation, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--imu-world-csv", type=Path,
+                        help="Optional verified 074200 IMU CSV in the shared world axes")
+    args = parser.parse_args()
+    make_overlay(args.input, args.output, args.imu_world_csv)

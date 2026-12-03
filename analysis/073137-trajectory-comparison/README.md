@@ -18,7 +18,7 @@ I excluded the shared start from the medians. In the dense RGB-D and IMU compari
 
 ![Five-frame drift mitigation pattern](figures/073137-imu-drift.png)
 
-I used five 073137 RGB views to make a ground-plane panorama with a grass height of 10 cm. I drew all three paths with the same world-to-image mapping and faded the parts outside the image coverage. The [panorama](figures/073137-three-path-panorama.pdf), [translation](figures/073137-translation.pdf), and [rotation](figures/073137-rotation.pdf) figures are included in the [Beamer slides](073137-slides.pdf). The separate 074200 offline panorama still needs the corresponding RGB-D and drift-mitigated IMU pose exports and the offline panorama mapping.
+I used five 073137 RGB views to make a ground-plane panorama with a grass height of 10 cm. I drew all three paths with the same world-to-image mapping and faded the parts outside the image coverage. The [panorama](figures/073137-three-path-panorama.pdf), [translation](figures/073137-translation.pdf), and [rotation](figures/073137-rotation.pdf) figures are included in the [Beamer slides](073137-slides.pdf). The [074200 offline panorama](../074200-panorama-overlay/) uses the corresponding archived RGB-D, SfM, and IMU estimates from that recording.
 
 ## Reproduce the figures
 

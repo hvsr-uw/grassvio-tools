@@ -1,0 +1,31 @@
+# 074200 offline panorama
+
+![SfM, RGB-D, and IMU camera paths on the original offline panorama](074200-three-path-panorama.jpg)
+
+All three paths use the same metric world coordinates and start at camera frame 0. The panorama panel shows the part of the original stitch around the routes. The shared start is outside that image coverage, so it is marked in the world XY panel. The visual tracking gap after frame 150 stays open.
+
+The archived RGB-D path lands on the same three visible keyframes as the earlier RGB-D-only overlay, at frames 100, 125, and 150. The two visual paths nearly overlap there. The IMU path uses the archived raw-gyro strapdown integration with an assumed zero initial velocity and gravity estimated from a low-motion window. Its visible measured keyframes are 100 and 125. Its off-image continuation is shown in world XY through frame 375, the last sampled pose with measured IMU coverage. The corrected IMU CSV available for 073137 belongs to a different recording. This figure uses the archived 074200 estimate.
+
+## Mapping and validation
+
+Each camera center's world X and Y define a point at the recorded 0.10 m grass-height plane. The recorded color intrinsics project that point into RGB frame 0. Mutual SIFT matches fit that image to the original offline panorama in its native pixel coordinates. This mapping accounts for the local perspective and stretch in the route area. The original stitch uses a frame mesh whose node coordinates are absent from its archive, so the new overlay estimates the mapping directly against the rendered pixels.
+
+An independent fit from RGB frame 385 checks the placement and clips segments outside the region supported by both anchors. Held-out feature match error has a median of 0.36 px at frame 0 and 0.40 px at frame 385. The two anchor projections differ by less than 0.44 px at the visible trajectory keyframes. These are image-registration checks. They do not measure trajectory accuracy. The [validation report](validation.json) lists the checks and projected pixel coordinates.
+
+## Reproduce
+
+Run with Python and `numpy`, `scipy`, `matplotlib`, and `opencv-python-headless` (OpenCV 4.8 or newer). Prepare the following 074200 files in a local input directory.
+
+| Filename | Archived source |
+| --- | --- |
+| `jinming_offline_panorama.png` | `02_jinming_offline_reference` in `GrassVIO_Results_20261121.zip`, original 2200 × 1007 panorama |
+| `channels_channels.json` | 074200 JSON under `11_imu_rgbd_zero_start` in that archive |
+| `sfm-world-frame.json` | `world-frame.json` inside the nested `20261119_074200-world-frame-results.zip` in `nov19-sfm-world-frame-results(4).zip` |
+| `rgb-000000.png`, `rgb-000385.png`, `rgb-camera.json` | 074200 640 × 480 RGB frames and color calibration from `depth-registration-comparison-results.zip`. Crop the RGB pane at `(0, 32, 640, 512)` in each frame's comparison sheet. Use `calibration.recorded_color` from the 074200 entry in `depth-registration-comparison.json` for the calibration. |
+
+```sh
+python analysis/074200-panorama-overlay/make_overlay.py \
+  --input /path/to/074200-inputs --output /path/to/figures
+```
+
+The script also accepts `--imu-world-csv` for a 074200 IMU export in the shared world axes. It expects `frame,timestamp_ns,x_m,y_m,z_m` columns, a timestamp at the start of 074200, and a pose at frame 0. It translates the IMU track to the common start while preserving its direction and scale.
