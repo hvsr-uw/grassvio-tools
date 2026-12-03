@@ -107,15 +107,64 @@
     ],
     "rectified_panorama_pixels": 90899,
     "additional_ground_pixels_by_chart": {
-      "local_map_00.png": 49140,
-      "local_map_01.png": 72282,
-      "local_map_02.png": 129956,
+      "local_map_00.png": 75867,
+      "local_map_01.png": 145167,
+      "local_map_02.png": 151144,
       "local_map_03.png": 25712,
       "local_map_04.png": 2822,
       "local_map_05.png": 3,
-      "local_map_06.png": 652
+      "local_map_06.png": 652,
+      "chart_00_frames_000-085.png": 0,
+      "chart_01_frames_100-130.png": 0,
+      "chart_02_frames_145-155.png": 87,
+      "chart_03_frames_170-175.png": 19940,
+      "chart_04_frames_190-195.png": 4224,
+      "chart_05_frames_210-220.png": 3790,
+      "chart_06_frames_235-240.png": 1154,
+      "final_local_chart_07.png": 494,
+      "rgb-000193.png": 1268
     },
-    "ground_coverage_pixels": 371466,
+    "ground_view_registration": {
+      "170": {
+        "training_inliers": 438,
+        "held_out_matches": 150,
+        "held_out_within_5px": 149,
+        "held_out_median_px": 0.425
+      },
+      "190": {
+        "training_inliers": 307,
+        "held_out_matches": 122,
+        "held_out_within_5px": 121,
+        "held_out_median_px": 0.874
+      },
+      "210": {
+        "training_inliers": 52,
+        "held_out_matches": 19,
+        "held_out_within_5px": 14,
+        "held_out_median_px": 0.89
+      },
+      "235": {
+        "training_inliers": 349,
+        "held_out_matches": 123,
+        "held_out_within_5px": 115,
+        "held_out_median_px": 0.643
+      },
+      "255": {
+        "training_inliers": 260,
+        "held_out_matches": 96,
+        "held_out_within_5px": 92,
+        "held_out_median_px": 1.395
+      },
+      "193": {
+        "training_inliers": 81,
+        "held_out_matches": 29,
+        "held_out_within_5px": 29,
+        "held_out_median_px": 1.268
+      }
+    },
+    "ground_coverage_pixels": 523223,
+    "ground_grid_pixels": 728761,
+    "texture_max_optical_depth_m": 3.2,
     "frame_counts": {
       "RGB-D": 14,
       "SfM": 20,

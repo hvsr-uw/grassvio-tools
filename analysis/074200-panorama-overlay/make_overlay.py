@@ -22,6 +22,7 @@ ANCHORS = (0, 385)
 # f385 supplies an independent check because the recording returns to the start.
 MAX_ANCHOR_DISAGREEMENT_PX = 8
 MAX_NEAREST_INLIER_PX = 110
+MAX_TEXTURE_DEPTH_M = 3.2
 CHANNEL_STYLES = {
     "RGB-D": ("#FFAA35", "-", 5.8, "o"),
     "SfM": ("#28DEFF", (0, (2.5, 2.0)), 3.2, "s"),
@@ -293,19 +294,30 @@ def extend_sfm_coverage(worlds, motion):
     }
 
 
-def supplement_ground_texture(image, supported, xy, height, camera, worlds, atlas_dir):
+def supplement_ground_texture(image, supported, xy, height, camera, worlds, data):
+    atlas_dir = data / "atlas"
     atlas = read_json(atlas_dir / "atlas.json")
     if atlas["recording"] != RECORDING:
         raise ValueError("Expected the local RGB atlas from 074200")
+    charts = [(atlas_dir, chart) for chart in atlas["maps"]]
+    view_audit = {}
+    geometry = data / "geometry"
+    if (geometry / "panorama.json").is_file():
+        from register_ground_views import register_geometry_views
+
+        extra, worlds, view_audit = register_geometry_views(
+            data, atlas_dir, atlas["maps"], worlds, camera, height,
+        )
+        charts.extend((geometry, chart) for chart in extra)
     candidates = np.flatnonzero(~supported)
     points = np.column_stack((xy[candidates], np.full(len(candidates), height)))
     confidence = np.zeros(len(candidates))
     chart_coverage = {}
-    for chart in atlas["maps"]:
-        name = chart["image"]
-        pixels = cv.imread(str(atlas_dir / name))
+    for directory, chart in charts:
+        path = directory / chart["image"]
+        pixels = cv.imread(str(path))
         if pixels is None:
-            raise ValueError(f"Missing archived RGB atlas chart {name}")
+            raise ValueError(f"Missing archived RGB view {path.name}")
         pixels = cv.cvtColor(pixels, cv.COLOR_BGR2RGB)
         interior = cv.erode(pixels.any(axis=2).astype("uint8"), np.ones((9, 9), "uint8"))
         shift = np.asarray(chart["canvas_shift"])
@@ -321,7 +333,8 @@ def supplement_ground_texture(image, supported, xy, height, camera, worlds, atla
             # stable samples than shallow rays near the horizon.
             margin = np.minimum.reduce((x, camera["width"] - x, y - 90, camera["height"] - y))
             score = margin / np.maximum(depth, .18)**1.5
-            select = np.flatnonzero(in_view & (y > 106) & (depth > .18) & (depth < 2.1)
+            select = np.flatnonzero(in_view & (y > 106) & (depth > .18)
+                                    & (depth < MAX_TEXTURE_DEPTH_M)
                                     & (score > confidence))
             if len(select) == 0:
                 continue
@@ -340,9 +353,9 @@ def supplement_ground_texture(image, supported, xy, height, camera, worlds, atla
                 map_coordinates(pixels[:, :, c], coords, order=1, prefilter=False) for c in range(3)
             ])
             confidence[positions] = score[positions]
-        chart_coverage[name] = int(np.count_nonzero(confidence) - before)
+        chart_coverage[path.name] = int(np.count_nonzero(confidence) - before)
     supported[candidates[confidence > 0]] = True
-    return chart_coverage
+    return chart_coverage, view_audit
 
 
 def rectify_panorama(photo, project, lower, upper, atlas_inputs=None):
@@ -357,15 +370,19 @@ def rectify_panorama(photo, project, lower, upper, atlas_inputs=None):
     image = cv.remap(photo, mapping, None, cv.INTER_LINEAR)
     original_pixels = int(supported.sum())
     chart_coverage = {}
+    view_audit = {}
     if atlas_inputs is not None:
-        chart_coverage = supplement_ground_texture(
+        chart_coverage, view_audit = supplement_ground_texture(
             image.reshape(-1, 3), supported, xy, *atlas_inputs,
         )
     alpha = supported.reshape(height, width).astype(np.uint8) * 255
     return np.dstack((image, alpha)), {
         "rectified_panorama_pixels": original_pixels,
         "additional_ground_pixels_by_chart": chart_coverage,
+        "ground_view_registration": view_audit,
         "ground_coverage_pixels": int(supported.sum()),
+        "ground_grid_pixels": len(supported),
+        "texture_max_optical_depth_m": MAX_TEXTURE_DEPTH_M if atlas_inputs is not None else None,
     }
 
 
@@ -500,7 +517,7 @@ def make_overlay(data, output, world_csv):
         full_worlds, full_sfm_audit = extend_sfm_coverage(worlds, read_json(motion_path))
         full_tracks["SfM"] = {f: pose[:3, 3] for f, pose in full_worlds.items()}
     atlas_dir = data / "atlas"
-    atlas_inputs = ((sfm["grass_height_m"], camera, full_worlds, atlas_dir)
+    atlas_inputs = ((sfm["grass_height_m"], camera, full_worlds, data)
                     if (atlas_dir / "atlas.json").is_file() else None)
     full_route = render_full_paths(photo, project, full_tracks, imu_label, output, atlas_inputs)
     validation = {
