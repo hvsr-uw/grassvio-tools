@@ -12,6 +12,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.patheffects as effects
 import numpy as np
+from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
 
 
@@ -264,44 +265,116 @@ def extend_sfm_coverage(worlds, motion):
     anchor = worlds[frames[0]]
     channel = "Visual SfM + initial depth scale"
     local = np.asarray(motion["camera_positions_m"][channel], dtype=float)
-    if local.shape != (len(frames), 3) or not np.isfinite(local).all():
-        raise ValueError("Expected a metric position at each archived SfM frame")
-    archived = dict(zip(frames, local @ anchor[:3, :3].T + anchor[:3, 3], strict=True))
+    rotations = np.asarray(motion["camera_rotations"][channel], dtype=float)
+    if (local.shape != (len(frames), 3) or rotations.shape != (len(frames), 3, 3)
+            or not np.isfinite(local).all() or not np.isfinite(rotations).all()):
+        raise ValueError("Expected a metric pose at each archived SfM frame")
+    poses = np.repeat(np.eye(4)[None], len(frames), axis=0)
+    poses[:, :3, :3] = rotations
+    poses[:, :3, 3] = local
+    archived = dict(zip(frames, anchor @ poses, strict=True))
     common = worlds.keys() & archived.keys()
     if len(common) < 8:
         raise ValueError("Too few corresponding frames to validate the archived SfM poses")
-    error = max(np.linalg.norm(archived[f] - worlds[f][:3, 3]) for f in common)
-    if error > .025:
+    error = max(np.linalg.norm(archived[f][:3, 3] - worlds[f][:3, 3]) for f in common)
+    cosine = min((np.trace(worlds[f][:3, :3].T @ archived[f][:3, :3]) - 1) / 2
+                 for f in common)
+    angle = float(np.degrees(np.arccos(np.clip(cosine, -1, 1))))
+    if error > .025 or angle > 1:
         raise ValueError("The archived SfM route does not match the world-frame reconstruction")
     # Keep the original estimates at shared frames. Add only archived poses
     # from the denser run where the original reconstruction has no pose.
-    track = {**archived, **{f: pose[:3, 3] for f, pose in worlds.items()}}
+    track = {**archived, **worlds}
     return dict(sorted(track.items())), {
         "additional_sfm_frames": sorted(archived.keys() - worlds.keys()),
         "sfm_overlap_frames": len(common),
         "sfm_max_overlap_disagreement_m": round(float(error), 5),
+        "sfm_max_overlap_rotation_deg": round(angle, 3),
     }
 
 
-def rectify_panorama(photo, project, lower, upper):
+def supplement_ground_texture(image, supported, xy, height, camera, worlds, atlas_dir):
+    atlas = read_json(atlas_dir / "atlas.json")
+    if atlas["recording"] != RECORDING:
+        raise ValueError("Expected the local RGB atlas from 074200")
+    candidates = np.flatnonzero(~supported)
+    points = np.column_stack((xy[candidates], np.full(len(candidates), height)))
+    confidence = np.zeros(len(candidates))
+    chart_coverage = {}
+    for chart in atlas["maps"]:
+        name = chart["image"]
+        pixels = cv.imread(str(atlas_dir / name))
+        if pixels is None:
+            raise ValueError(f"Missing archived RGB atlas chart {name}")
+        pixels = cv.cvtColor(pixels, cv.COLOR_BGR2RGB)
+        interior = cv.erode(pixels.any(axis=2).astype("uint8"), np.ones((9, 9), "uint8"))
+        shift = np.asarray(chart["canvas_shift"])
+        before = np.count_nonzero(confidence)
+        for f, warp in zip(chart["selected_frames"], chart["transforms_to_chart"], strict=True):
+            if f not in worlds:
+                continue
+            pose = worlds[f]
+            rgb_uv, in_view = project_into_rgb(points, pose, camera)
+            x, y = rgb_uv.T
+            depth = (points - pose[:3, 3]) @ pose[:3, 2]
+            # Near grass and the interior of the source frame yield more
+            # stable samples than shallow rays near the horizon.
+            margin = np.minimum.reduce((x, camera["width"] - x, y - 90, camera["height"] - y))
+            score = margin / np.maximum(depth, .18)**1.5
+            select = np.flatnonzero(in_view & (y > 106) & (depth > .18) & (depth < 2.1)
+                                    & (score > confidence))
+            if len(select) == 0:
+                continue
+            chart_xy = through_homography(rgb_uv[select], shift @ np.asarray(warp))
+            chart_height, chart_width = pixels.shape[:2]
+            inside = (
+                (chart_xy[:, 0] >= 5) & (chart_xy[:, 0] < chart_width - 5)
+                & (chart_xy[:, 1] >= 5) & (chart_xy[:, 1] < chart_height - 5)
+            )
+            offsets = np.flatnonzero(inside)
+            u, v = np.rint(chart_xy[offsets]).astype(int).T
+            offsets = offsets[interior[v, u] != 0]
+            positions = select[offsets]
+            coords = chart_xy[offsets][:, ::-1].T
+            image[candidates[positions]] = np.column_stack([
+                map_coordinates(pixels[:, :, c], coords, order=1, prefilter=False) for c in range(3)
+            ])
+            confidence[positions] = score[positions]
+        chart_coverage[name] = int(np.count_nonzero(confidence) - before)
+    supported[candidates[confidence > 0]] = True
+    return chart_coverage
+
+
+def rectify_panorama(photo, project, lower, upper, atlas_inputs=None):
     width, height = np.maximum(2, np.ceil((upper - lower) / .004).astype(int))
     dx, dy = (upper - lower) / [width, height]
     x, y = np.meshgrid(lower[0] + dx * (np.arange(width) + .5),
                        lower[1] + dy * (np.arange(height) + .5))
-    uv, supported, _ = project(np.column_stack((x.ravel(), y.ravel())))
+    xy = np.column_stack((x.ravel(), y.ravel()))
+    uv, supported, _ = project(xy)
     uv[~supported] = -1
     mapping = uv.reshape(height, width, 2).astype(np.float32)
     image = cv.remap(photo, mapping, None, cv.INTER_LINEAR)
+    original_pixels = int(supported.sum())
+    chart_coverage = {}
+    if atlas_inputs is not None:
+        chart_coverage = supplement_ground_texture(
+            image.reshape(-1, 3), supported, xy, *atlas_inputs,
+        )
     alpha = supported.reshape(height, width).astype(np.uint8) * 255
-    return np.dstack((image, alpha)), int(supported.sum())
+    return np.dstack((image, alpha)), {
+        "rectified_panorama_pixels": original_pixels,
+        "additional_ground_pixels_by_chart": chart_coverage,
+        "ground_coverage_pixels": int(supported.sum()),
+    }
 
 
-def render_full_paths(photo, project, tracks, imu_label, output):
+def render_full_paths(photo, project, tracks, imu_label, output, atlas_inputs):
     xyz = np.concatenate([list(track.values()) for track in tracks.values()])
     lower = xyz[:, :2].min(axis=0) - [.23, .24]
     upper = xyz[:, :2].max(axis=0) + [.24, .29]
-    texture, supported_pixels = rectify_panorama(photo, project, lower, upper)
-    if not supported_pixels:
+    texture, ground_coverage = rectify_panorama(photo, project, lower, upper, atlas_inputs)
+    if not ground_coverage["rectified_panorama_pixels"]:
         raise ValueError("The full path map has no registered panorama coverage")
 
     fig, (overview, detail) = plt.subplots(
@@ -331,7 +404,9 @@ def render_full_paths(photo, project, tracks, imu_label, output):
     handles, labels = overview.get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower left", bbox_to_anchor=(.083, .091),
                frameon=False, ncol=3, fontsize=10, handlelength=2.8)
-    fig.text(.087, .073, "The photo covers part of the map. The lines continue wherever recorded poses are available.",
+    imagery = ("Ground imagery uses the original panorama and archived RGB charts."
+               if atlas_inputs is not None else "Ground imagery uses the original panorama.")
+    fig.text(.087, .073, imagery + " Blank areas have no mapped texture.",
              fontsize=9, color="#45536A")
     fig.text(.087, .045, "RGB-D loses tracking after frame 150 and picks up again at 250. That gap stays open.",
              fontsize=9, color="#45536A")
@@ -341,7 +416,7 @@ def render_full_paths(photo, project, tracks, imu_label, output):
     plt.close(fig)
     return {
         "bounds_xy_m": [lower.round(4).tolist(), upper.round(4).tolist()],
-        "rectified_panorama_pixels": supported_pixels,
+        **ground_coverage,
         "frame_counts": {name: len(track) for name, track in tracks.items()},
         "last_frames": {name: next(reversed(track)) for name, track in tracks.items()},
     }
@@ -420,9 +495,14 @@ def make_overlay(data, output, world_csv):
     full_tracks = trajectories.copy()
     motion_path = data / "motion_report.json"
     full_sfm_audit = {}
+    full_worlds = worlds
     if motion_path.is_file():
-        full_tracks["SfM"], full_sfm_audit = extend_sfm_coverage(worlds, read_json(motion_path))
-    full_route = render_full_paths(photo, project, full_tracks, imu_label, output)
+        full_worlds, full_sfm_audit = extend_sfm_coverage(worlds, read_json(motion_path))
+        full_tracks["SfM"] = {f: pose[:3, 3] for f, pose in full_worlds.items()}
+    atlas_dir = data / "atlas"
+    atlas_inputs = ((sfm["grass_height_m"], camera, full_worlds, atlas_dir)
+                    if (atlas_dir / "atlas.json").is_file() else None)
+    full_route = render_full_paths(photo, project, full_tracks, imu_label, output, atlas_inputs)
     validation = {
         "recording": RECORDING,
         "panorama_size_px": [photo.shape[1], photo.shape[0]],

@@ -106,6 +106,16 @@
       ]
     ],
     "rectified_panorama_pixels": 90899,
+    "additional_ground_pixels_by_chart": {
+      "local_map_00.png": 49140,
+      "local_map_01.png": 72282,
+      "local_map_02.png": 129956,
+      "local_map_03.png": 25712,
+      "local_map_04.png": 2822,
+      "local_map_05.png": 3,
+      "local_map_06.png": 652
+    },
+    "ground_coverage_pixels": 371466,
     "frame_counts": {
       "RGB-D": 14,
       "SfM": 20,
@@ -125,6 +135,7 @@
       250
     ],
     "sfm_overlap_frames": 11,
-    "sfm_max_overlap_disagreement_m": 0.01181
+    "sfm_max_overlap_disagreement_m": 0.01181,
+    "sfm_max_overlap_rotation_deg": 0.56
   }
 }

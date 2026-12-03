@@ -2,9 +2,9 @@
 
 ![Full paths for SfM, RGB-D, and IMU on the top-down panorama](074200-full-path-panorama.jpg)
 
-The full-path map projects the photo onto the grass plane, then draws every available pose in world XY. The shared start and the rest of the paths remain visible on the grid beyond the photo. The RGB-D tracking gap between frames 150 and 250 stays open.
+The full-path map projects the original panorama onto the grass plane and extends the ground texture using the archived 074200 local RGB charts. It draws every available pose in world XY. Blank areas are outside the accepted image coverage. The RGB-D tracking gap between frames 150 and 250 stays open.
 
-The archived SfM motion report supplies six SfM poses between frames 150 and 275 for the full-path map. Its 11 shared poses agree with the original world reconstruction to within 1.2 cm after applying the frame-25 world pose. The full map keeps the original positions at shared frames.
+The archived SfM motion report supplies six SfM poses between frames 150 and 275 for the full-path map. Its 11 shared poses agree with the original world reconstruction to within 1.2 cm and 0.56° after applying the frame-25 world pose. The full map keeps the original poses at shared frames. The chart renderer uses the calibrated SfM poses and saved frame-to-chart homographies. It restricts texture samples to the interiors of the contributing images and to ground-plane points no farther than 2.1 m along the camera's optical axis.
 
 The [original perspective overlay](074200-three-path-panorama.jpg) shows the part of the original stitch around the routes, with the verified segments drawn directly on the photo. RGB-D lands on the same three visible keyframes as the earlier RGB-D-only overlay, at frames 100, 125, and 150.
 
@@ -27,6 +27,7 @@ Run with Python and `numpy`, `scipy`, `matplotlib`, and `opencv-python-headless`
 | `sfm-world-frame.json` | `world-frame.json` inside the nested `20261119_074200-world-frame-results.zip` in `nov19-sfm-world-frame-results(4).zip` |
 | `rgb-000000.png`, `rgb-000385.png`, `rgb-camera.json` | 074200 640 × 480 RGB frames and color calibration from `depth-registration-comparison-results.zip`. Crop the RGB pane at `(0, 32, 640, 512)` in each frame's comparison sheet. Use `calibration.recorded_color` from the 074200 entry in `depth-registration-comparison.json` for the calibration. |
 | `motion_report.json` | 074200 report under `motion_comparison_figures` in `GrassVIO_Results_20261121.zip`. Supplies the six extra SfM poses for the full-path map if present. |
+| `atlas/atlas.json`, `atlas/local_map_00.png` through `atlas/local_map_06.png` | Optional supplementary texture. Extract the 074200 files under `08_homography_atlas` in that archive and strip the `20261119_074200__` filename prefix. |
 
 ```sh
 python analysis/074200-panorama-overlay/make_overlay.py \
