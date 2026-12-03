@@ -7,6 +7,8 @@ matplotlib.use('Agg')
 from matplotlib import pyplot as plt
 from matplotlib.ticker import MaxNLocator
 import numpy as np
+from make_figures import mark_start_and_finish
+
 
 def main():
     parser = argparse.ArgumentParser(description="Plot the measured 073137 trajectories on the same RGB frames.")
@@ -51,8 +53,19 @@ def main():
         ax.set_axisbelow(True)
     route.set(title='Camera path from above', xlabel='X displacement (m)',
               ylabel='Y displacement (m)', aspect='equal')
-    route.scatter(0, 0, s=44, facecolor='white', edgecolor=ink, linewidth=1.4, zorder=5)
-    route.annotate('Frame 2', (0, 0), xytext=(10, 12), textcoords='offset points', fontsize=9)
+    colors = {key: value[1] for key, value in series.items()}
+    mark_start_and_finish(route, coordinates, colors)
+    closeup = route.inset_axes([.29, .29, .52, .36])
+    mark_start_and_finish(closeup, coordinates, colors)
+    closeup.set(title='Start and last shared points', xlim=(-.047, .12), ylim=(-.034, .127),
+                xticks=[-.04, 0, .04, .08, .12], yticks=[-.02, 0, .04, .08, .12])
+    closeup.title.set_fontsize(9.3)
+    closeup.tick_params(labelsize=7, length=2)
+    closeup.grid(alpha=.20, color='#91a7ba')
+    closeup.set_axisbelow(True)
+    closeup.annotate('Frame 2\nShared start', xy=(0, 0), xytext=(.019, .027), fontsize=7.5,
+                     arrowprops={'arrowstyle': '-', 'color': muted, 'shrinkB': 4})
+    closeup.text(.96, .94, '× Frame 725', transform=closeup.transAxes, ha='right', va='top', fontsize=7.5)
     for j, (ax, axis) in enumerate(zip(axes, 'XYZ', strict=True)):
         ax.set(ylabel=f'Δ{axis} (m)', xlim=(-5, 738))
         ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
@@ -67,7 +80,7 @@ def main():
     handles, labels = route.get_legend_handles_labels()
     fig.legend(handles, labels, loc='upper left', bbox_to_anchor=(.075, .839), ncol=3,
                frameon=False, columnspacing=2.4, handlelength=3.2)
-    fig.text(.081, .043, 'Lines connect the pose estimates at the matched frames.',
+    fig.text(.081, .043, 'All three start at (0, 0, 0) m. Crosses mark the last shared points at frame 725.',
              color=muted, fontsize=9.2)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(args.out, dpi=180, facecolor='white')

@@ -4,6 +4,23 @@
   "last_compared_frame": 725,
   "shared_frame_count": 30,
   "shared_duration_s": 24.129065674,
+  "shared_start_displacement_m": {
+    "SfM": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "RGB-D": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "IMU with drift mitigation": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
   "rgbd_imu_exact_timestamp_count": 733,
   "rgbd_last_frame": 734,
   "rgbd_imu_as_written_median_angle_deg": 49.91381312707965,

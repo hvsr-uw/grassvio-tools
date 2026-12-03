@@ -99,17 +99,25 @@ def header(fig, title, subtitle):
     fig.text(.073, .875, subtitle, ha="left", va="top", fontsize=10.1, color=SOFT)
 
 
-def plot_translation(positions, pairs, t, figures):
+def mark_start_and_finish(ax, positions, colors):
+    for name, xyz in positions.items():
+        ax.scatter(*xyz[-1, :2], s=37, marker="x", color=colors[name], linewidth=1.5, zorder=6)
+    ax.scatter(0, 0, s=44, facecolor="white", edgecolor=INK, linewidth=1.4, zorder=7)
+
+
+def plot_translation(positions, pairs, t, frames, figures):
     fig, (path, separation) = plt.subplots(1, 2, figsize=(10.8, 4.4),
                                            gridspec_kw={"width_ratios": [1, 1.42]})
     fig.subplots_adjust(left=.094, right=.975, bottom=.155, top=.81, wspace=.34)
-    header(fig, "One loop, three camera paths", f"073137  |  {len(t)} shared RGB frames  |  common start at frame 2")
+    header(fig, "One recording, three camera paths",
+           f"073137  |  {len(t)} shared RGB frames  |  common start at frame {frames[0]}")
     for name, xyz in positions.items():
         color, ls = STYLE[name]
         path.plot(*xyz[:, :2].T, color=color, ls=ls, linewidth=2.3, label=name)
-    path.scatter(0, 0, s=35, facecolor="white", edgecolor=INK, zorder=5)
-    path.annotate("Start", (0, 0), xytext=(9, 11), textcoords="offset points", fontsize=8.5)
-    path.set(xlabel="World X (m)", ylabel="World Y (m)", aspect="equal")
+    mark_start_and_finish(path, positions, {name: value[0] for name, value in STYLE.items()})
+    path.annotate("Shared start", (0, 0), xytext=(27, 12), textcoords="offset points", fontsize=8.5,
+                  arrowprops={"arrowstyle": "-", "color": SOFT, "shrinkB": 4})
+    path.set(xlabel="X displacement (m)", ylabel="Y displacement (m)", aspect="equal")
     path.legend(frameon=False, loc="center", fontsize=8.1, labelspacing=.48)
     for (key, (translation, _)), color in zip(pairs.items(), PAIR_COLORS, strict=True):
         label = " / ".join(key).replace(IMU, "IMU")
@@ -118,7 +126,8 @@ def plot_translation(positions, pairs, t, figures):
     separation.legend(frameon=False, loc="upper left", fontsize=8.2)
     for ax in (path, separation):
         style_axis(ax)
-    fig.text(.073, .036, "Same poses in both panels. Lines connect sampled frames.", color=SOFT, fontsize=8.2)
+    fig.text(.073, .036, f"The ring marks frame {frames[0]}. Crosses mark the last shared points at frame {frames[-1]}.",
+             color=SOFT, fontsize=8.2)
     save_figure(fig, "073137-translation", figures)
 
 
@@ -312,7 +321,7 @@ def main():
         raise AssertionError("Camera orientations must coincide at the reference")
     pairs = pair_metrics(positions, rotations)
     as_is_delta = angle_degrees(rgbd_as_is @ imu_aligned[1].transpose(0, 2, 1))
-    plot_translation(positions, pairs, t, figures)
+    plot_translation(positions, pairs, t, frames, figures)
     plot_rotation(rotations, pairs, t, figures)
     photo_frames, coverage = (None, None)
     if not args.skip_panorama:
@@ -329,6 +338,7 @@ def main():
     summary = {
         "recording": CLIP, "shared_start_frame": int(frames[0]), "last_compared_frame": int(frames[-1]),
         "shared_frame_count": len(frames), "shared_duration_s": float(t[-1]),
+        "shared_start_displacement_m": {name: xyz[0].tolist() for name, xyz in positions.items()},
         "rgbd_imu_exact_timestamp_count": len(overlap), "rgbd_last_frame": int(rgbd[0][-1]),
         "rgbd_imu_as_written_median_angle_deg": float(np.median(as_is_delta[1:])),
         "metrics_exclude_common_anchor": True, "mosaic_frames": photo_frames,

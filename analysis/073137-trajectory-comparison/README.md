@@ -6,6 +6,8 @@ I compared SfM, SIFT RGB-D, and the existing IMU trajectory with drift mitigatio
 
 I used a single rigid transform per trajectory to align the camera pose at frame 2. I used the SfM world axes and set the displacement origin to the common camera center. The RGB-D CSV stores positions as camera centers and rotation matrices in the reference-to-camera direction. I transposed those matrices to compare them with the camera-to-world poses. The rotation metric is the shortest angle between the two 3D orientations.
 
+The start at RGB frame 2 has displacement `(0, 0, 0)` m for each trajectory. The ring marks that common position. The crosses show the estimates at frame 725, the last frame shared by the three exports.
+
 | Pair | Median 3D separation | Median rotation difference |
 | --- | ---: | ---: |
 | RGB-D and IMU with drift mitigation | 4.2 mm | 0.08° |
