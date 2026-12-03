@@ -230,12 +230,16 @@ def draw_panorama(ax, panorama, trajectories, project):
     return metrics
 
 
-def draw_world(ax, trajectories, imu_label, project):
+def draw_world(ax, trajectories, imu_label, project, over_photo=False):
     for name, track in trajectories.items():
         color, style, _, marker = CHANNEL_STYLES[name]
         label = imu_label if name == "IMU" else name
         for i, (_, xy) in enumerate(track_segments(track)):
-            ax.plot(*xy.T, color=color, ls=style, lw=2.0, label=label if i == 0 else None)
+            line, = ax.plot(*xy.T, color=color, ls=style, lw=2.4 if over_photo else 2.0,
+                            label=label if i == 0 else None)
+            if over_photo:
+                line.set_path_effects([effects.Stroke(linewidth=3.7, foreground="#293445"),
+                                       effects.Normal()])
             _, visible, _ = project(xy)
             ax.plot(*xy[visible].T, ls="none", marker=marker, color=color,
                     markeredgecolor="#172335", markeredgewidth=0.4, ms=4)
@@ -251,6 +255,96 @@ def draw_world(ax, trajectories, imu_label, project):
     ax.set_axisbelow(True)
     for spine in ax.spines.values():
         spine.set_color("#CBD3DE")
+
+
+def extend_sfm_coverage(worlds, motion):
+    if motion["summary"]["recording"] != RECORDING:
+        raise ValueError("Expected the 074200 archived motion report")
+    frames = motion["frame_indices"]
+    anchor = worlds[frames[0]]
+    channel = "Visual SfM + initial depth scale"
+    local = np.asarray(motion["camera_positions_m"][channel], dtype=float)
+    if local.shape != (len(frames), 3) or not np.isfinite(local).all():
+        raise ValueError("Expected a metric position at each archived SfM frame")
+    archived = dict(zip(frames, local @ anchor[:3, :3].T + anchor[:3, 3], strict=True))
+    common = worlds.keys() & archived.keys()
+    if len(common) < 8:
+        raise ValueError("Too few corresponding frames to validate the archived SfM poses")
+    error = max(np.linalg.norm(archived[f] - worlds[f][:3, 3]) for f in common)
+    if error > .025:
+        raise ValueError("The archived SfM route does not match the world-frame reconstruction")
+    # Keep the original estimates at shared frames. Add only archived poses
+    # from the denser run where the original reconstruction has no pose.
+    track = {**archived, **{f: pose[:3, 3] for f, pose in worlds.items()}}
+    return dict(sorted(track.items())), {
+        "additional_sfm_frames": sorted(archived.keys() - worlds.keys()),
+        "sfm_overlap_frames": len(common),
+        "sfm_max_overlap_disagreement_m": round(float(error), 5),
+    }
+
+
+def rectify_panorama(photo, project, lower, upper):
+    width, height = np.maximum(2, np.ceil((upper - lower) / .004).astype(int))
+    dx, dy = (upper - lower) / [width, height]
+    x, y = np.meshgrid(lower[0] + dx * (np.arange(width) + .5),
+                       lower[1] + dy * (np.arange(height) + .5))
+    uv, supported, _ = project(np.column_stack((x.ravel(), y.ravel())))
+    uv[~supported] = -1
+    mapping = uv.reshape(height, width, 2).astype(np.float32)
+    image = cv.remap(photo, mapping, None, cv.INTER_LINEAR)
+    alpha = supported.reshape(height, width).astype(np.uint8) * 255
+    return np.dstack((image, alpha)), int(supported.sum())
+
+
+def render_full_paths(photo, project, tracks, imu_label, output):
+    xyz = np.concatenate([list(track.values()) for track in tracks.values()])
+    lower = xyz[:, :2].min(axis=0) - [.23, .24]
+    upper = xyz[:, :2].max(axis=0) + [.24, .29]
+    texture, supported_pixels = rectify_panorama(photo, project, lower, upper)
+    if not supported_pixels:
+        raise ValueError("The full path map has no registered panorama coverage")
+
+    fig, (overview, detail) = plt.subplots(
+        1, 2, figsize=(10.9, 7.7), gridspec_kw={"width_ratios": [1, 1.1]},
+    )
+    fig.subplots_adjust(left=.088, right=.951, bottom=.19, top=.84, wspace=.36)
+    fig.text(.087, .94, "074200   Full camera paths on the panorama",
+             size=20, weight="bold", color="#172335")
+    fig.text(.087, .897, "Top-down view in the same world coordinates",
+             size=11, color="#45536A")
+
+    for ax in (overview, detail):
+        ax.set_facecolor("#F7F9FB")
+        ax.imshow(texture, extent=(lower[0], upper[0], lower[1], upper[1]),
+                  origin="lower", zorder=1, alpha=.9)
+        draw_world(ax, tracks, imu_label, project, over_photo=True)
+        ax.set_title("Full recorded paths" if ax is overview else "Detail near the start",
+                     loc="left", fontsize=12, weight="bold", color="#172335", pad=10)
+    overview.set(xlim=(lower[0], upper[0]), ylim=(lower[1], upper[1]))
+    visual = np.array(list(tracks["RGB-D"].values()))[:, :2]
+    near_lower = visual.min(axis=0) - [.28, .24]
+    near_upper = visual.max(axis=0) + [.24, .20]
+    detail.set(xlim=(near_lower[0], near_upper[0]), ylim=(near_lower[1], near_upper[1]))
+    imu_end = next(reversed(tracks["IMU"]))
+    overview.annotate(f"IMU end · f{imu_end}", tracks["IMU"][imu_end][:2],
+                      xytext=(7, 0), textcoords="offset points", color="#263142", fontsize=9)
+    handles, labels = overview.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower left", bbox_to_anchor=(.083, .091),
+               frameon=False, ncol=3, fontsize=10, handlelength=2.8)
+    fig.text(.087, .073, "The photo covers part of the map. The lines continue wherever recorded poses are available.",
+             fontsize=9, color="#45536A")
+    fig.text(.087, .045, "RGB-D loses tracking after frame 150 and picks up again at 250. That gap stays open.",
+             fontsize=9, color="#45536A")
+    fig.savefig(output / "074200-full-path-panorama.png", dpi=180)
+    fig.savefig(output / "074200-full-path-panorama.jpg", dpi=135,
+                pil_kwargs={"quality": 90, "optimize": True})
+    plt.close(fig)
+    return {
+        "bounds_xy_m": [lower.round(4).tolist(), upper.round(4).tolist()],
+        "rectified_panorama_pixels": supported_pixels,
+        "frame_counts": {name: len(track) for name, track in tracks.items()},
+        "last_frames": {name: next(reversed(track)) for name, track in tracks.items()},
+    }
 
 
 def make_overlay(data, output, world_csv):
@@ -323,6 +417,12 @@ def make_overlay(data, output, world_csv):
     fig.savefig(output / "074200-three-path-panorama.jpg", dpi=135,
                 pil_kwargs={"quality": 90, "optimize": True})
     plt.close(fig)
+    full_tracks = trajectories.copy()
+    motion_path = data / "motion_report.json"
+    full_sfm_audit = {}
+    if motion_path.is_file():
+        full_tracks["SfM"], full_sfm_audit = extend_sfm_coverage(worlds, read_json(motion_path))
+    full_route = render_full_paths(photo, project, full_tracks, imu_label, output)
     validation = {
         "recording": RECORDING,
         "panorama_size_px": [photo.shape[1], photo.shape[0]],
@@ -337,6 +437,7 @@ def make_overlay(data, output, world_csv):
         "imu_source": imu_label,
         "imu_last_measured_frame": next(reversed(inertial)),
         "tracks": metrics,
+        "full_route_map": {**full_route, **full_sfm_audit},
     }
     (output / "validation.json").write_text(json.dumps(validation, indent=2) + "\n")
 

@@ -93,5 +93,38 @@
       "worst_anchor_disagreement_at_visible_keyframes_px": 0.418,
       "path_breaks_after_frame": []
     }
+  },
+  "full_route_map": {
+    "bounds_xy_m": [
+      [
+        -1.3418,
+        -0.7273
+      ],
+      [
+        1.3899,
+        3.5367
+      ]
+    ],
+    "rectified_panorama_pixels": 90899,
+    "frame_counts": {
+      "RGB-D": 14,
+      "SfM": 20,
+      "IMU": 18
+    },
+    "last_frames": {
+      "RGB-D": 385,
+      "SfM": 385,
+      "IMU": 375
+    },
+    "additional_sfm_frames": [
+      175,
+      187,
+      200,
+      225,
+      237,
+      250
+    ],
+    "sfm_overlap_frames": 11,
+    "sfm_max_overlap_disagreement_m": 0.01181
   }
 }

@@ -1,10 +1,14 @@
 # 074200 offline panorama
 
-![SfM, RGB-D, and IMU camera paths on the original offline panorama](074200-three-path-panorama.jpg)
+![Full paths for SfM, RGB-D, and IMU on the top-down panorama](074200-full-path-panorama.jpg)
 
-All three paths use the same metric world coordinates and start at camera frame 0. The panorama panel shows the part of the original stitch around the routes. The shared start is outside that image coverage, so it is marked in the world XY panel. The visual tracking gap after frame 150 stays open.
+The full-path map projects the photo onto the grass plane, then draws every available pose in world XY. The shared start and the rest of the paths remain visible on the grid beyond the photo. The RGB-D tracking gap between frames 150 and 250 stays open.
 
-The archived RGB-D path lands on the same three visible keyframes as the earlier RGB-D-only overlay, at frames 100, 125, and 150. The two visual paths nearly overlap there. The IMU path uses the archived raw-gyro strapdown integration with an assumed zero initial velocity and gravity estimated from a low-motion window. Its visible measured keyframes are 100 and 125. Its off-image continuation is shown in world XY through frame 375, the last sampled pose with measured IMU coverage. The corrected IMU CSV available for 073137 belongs to a different recording. This figure uses the archived 074200 estimate.
+The archived SfM motion report supplies six SfM poses between frames 150 and 275 for the full-path map. Its 11 shared poses agree with the original world reconstruction to within 1.2 cm after applying the frame-25 world pose. The full map keeps the original positions at shared frames.
+
+The [original perspective overlay](074200-three-path-panorama.jpg) shows the part of the original stitch around the routes, with the verified segments drawn directly on the photo. RGB-D lands on the same three visible keyframes as the earlier RGB-D-only overlay, at frames 100, 125, and 150.
+
+The IMU path uses the archived raw-gyro strapdown integration with an assumed zero initial velocity and gravity estimated from a low-motion window. It ends at frame 375, the last sampled pose with measured IMU coverage. The corrected IMU CSV available for 073137 belongs to a different recording. Both figures use the archived 074200 estimate.
 
 ## Mapping and validation
 
@@ -22,6 +26,7 @@ Run with Python and `numpy`, `scipy`, `matplotlib`, and `opencv-python-headless`
 | `channels_channels.json` | 074200 JSON under `11_imu_rgbd_zero_start` in that archive |
 | `sfm-world-frame.json` | `world-frame.json` inside the nested `20261119_074200-world-frame-results.zip` in `nov19-sfm-world-frame-results(4).zip` |
 | `rgb-000000.png`, `rgb-000385.png`, `rgb-camera.json` | 074200 640 × 480 RGB frames and color calibration from `depth-registration-comparison-results.zip`. Crop the RGB pane at `(0, 32, 640, 512)` in each frame's comparison sheet. Use `calibration.recorded_color` from the 074200 entry in `depth-registration-comparison.json` for the calibration. |
+| `motion_report.json` | 074200 report under `motion_comparison_figures` in `GrassVIO_Results_20261121.zip`. Supplies the six extra SfM poses for the full-path map if present. |
 
 ```sh
 python analysis/074200-panorama-overlay/make_overlay.py \
