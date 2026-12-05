@@ -1,0 +1,191 @@
+{
+  "recording": "20261119_074200.db3",
+  "panorama_size_px": [
+    2200,
+    1007
+  ],
+  "ground_plane_m": 0.1,
+  "same_world_start": true,
+  "world_start_visible": false,
+  "panorama_primary_rgb_frame": 0,
+  "panorama_check_rgb_frame": 385,
+  "max_anchor_disagreement_px": 8,
+  "max_nearest_anchor_match_px": 110,
+  "anchor_registration": {
+    "0": {
+      "mutual_matches": 850,
+      "training_inliers": 632,
+      "held_out_matches": 191,
+      "held_out_median_error_px": 0.361,
+      "held_out_p90_error_px": 1.204
+    },
+    "385": {
+      "mutual_matches": 738,
+      "training_inliers": 561,
+      "held_out_matches": 156,
+      "held_out_median_error_px": 0.398,
+      "held_out_p90_error_px": 3.077
+    }
+  },
+  "imu_source": "IMU (archived, raw gyro)",
+  "imu_last_measured_frame": 375,
+  "tracks": {
+    "RGB-D": {
+      "frames": 14,
+      "first_frame": 0,
+      "last_frame": 385,
+      "visible_keyframes": {
+        "100": [
+          1788.32,
+          772.28
+        ],
+        "125": [
+          1692.17,
+          654.35
+        ],
+        "150": [
+          1466.37,
+          604.99
+        ]
+      },
+      "worst_anchor_disagreement_at_visible_keyframes_px": 0.431,
+      "path_breaks_after_frame": [
+        150
+      ]
+    },
+    "SfM": {
+      "frames": 14,
+      "first_frame": 0,
+      "last_frame": 385,
+      "visible_keyframes": {
+        "100": [
+          1788.53,
+          771.65
+        ],
+        "125": [
+          1691.33,
+          653.98
+        ],
+        "150": [
+          1456.67,
+          602.68
+        ]
+      },
+      "worst_anchor_disagreement_at_visible_keyframes_px": 0.431,
+      "path_breaks_after_frame": [
+        150
+      ]
+    },
+    "IMU": {
+      "frames": 18,
+      "first_frame": 0,
+      "last_frame": 375,
+      "visible_keyframes": {
+        "100": [
+          1747.82,
+          764.27
+        ],
+        "125": [
+          1626.52,
+          645.14
+        ]
+      },
+      "worst_anchor_disagreement_at_visible_keyframes_px": 0.418,
+      "path_breaks_after_frame": []
+    }
+  },
+  "full_route_map": {
+    "bounds_xy_m": [
+      [
+        -1.3418,
+        -0.7273
+      ],
+      [
+        1.3899,
+        3.5367
+      ]
+    ],
+    "rectified_panorama_pixels": 90899,
+    "additional_ground_pixels_by_chart": {
+      "local_map_00.png": 75867,
+      "local_map_01.png": 145167,
+      "local_map_02.png": 151144,
+      "local_map_03.png": 25712,
+      "local_map_04.png": 2822,
+      "local_map_05.png": 3,
+      "local_map_06.png": 652,
+      "chart_00_frames_000-085.png": 0,
+      "chart_01_frames_100-130.png": 0,
+      "chart_02_frames_145-155.png": 87,
+      "chart_03_frames_170-175.png": 19940,
+      "chart_04_frames_190-195.png": 4224,
+      "chart_05_frames_210-220.png": 3790,
+      "chart_06_frames_235-240.png": 1154,
+      "final_local_chart_07.png": 494,
+      "rgb-000193.png": 1268
+    },
+    "ground_view_registration": {
+      "170": {
+        "training_inliers": 438,
+        "held_out_matches": 150,
+        "held_out_within_5px": 149,
+        "held_out_median_px": 0.425
+      },
+      "190": {
+        "training_inliers": 307,
+        "held_out_matches": 122,
+        "held_out_within_5px": 121,
+        "held_out_median_px": 0.874
+      },
+      "210": {
+        "training_inliers": 52,
+        "held_out_matches": 19,
+        "held_out_within_5px": 14,
+        "held_out_median_px": 0.89
+      },
+      "235": {
+        "training_inliers": 349,
+        "held_out_matches": 123,
+        "held_out_within_5px": 115,
+        "held_out_median_px": 0.643
+      },
+      "255": {
+        "training_inliers": 260,
+        "held_out_matches": 96,
+        "held_out_within_5px": 92,
+        "held_out_median_px": 1.395
+      },
+      "193": {
+        "training_inliers": 81,
+        "held_out_matches": 29,
+        "held_out_within_5px": 29,
+        "held_out_median_px": 1.268
+      }
+    },
+    "ground_coverage_pixels": 523223,
+    "ground_grid_pixels": 728761,
+    "texture_max_optical_depth_m": 3.2,
+    "presentation_fill_pixels": 205538,
+    "frame_counts": {
+      "RGB-D": 14,
+      "SfM": 20,
+      "IMU": 18
+    },
+    "last_frames": {
+      "RGB-D": 385,
+      "SfM": 385,
+      "IMU": 375
+    },
+    "additional_sfm_frames": [
+      175,
+      187,
+      200,
+      225,
+      237,
+      250
+    ],
+    "sfm_overlap_frames": 11,
+    "sfm_max_overlap_disagreement_m": 0.01181,
+    "sfm_max_overlap_rotation_deg": 0.56
+  }
+}
