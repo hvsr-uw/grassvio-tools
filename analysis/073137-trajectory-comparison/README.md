@@ -10,6 +10,8 @@ The start at RGB frame 2 has displacement `(0, 0, 0)` m for each trajectory. The
 
 The [eight-second XY animation](figures/073137-xy-panorama-animation.mp4) reveals the three paths together on the grass mosaic from the same recording. Playback is compressed to fit the presentation. The motion advances at the timestamps of the 30 matched samples.
 
+The [grass-filled animation](figures/073137-xy-filled-grass-animation.mp4) uses repeated texture from the same recording for the uncovered background. Add `--fill-grass` to the animation command to render it. This option also requires `opencv-python-headless`.
+
 | Pair | Median 3D separation | Median rotation difference |
 | --- | ---: | ---: |
 | RGB-D and IMU with drift mitigation | 4.2 mm | 0.08° |

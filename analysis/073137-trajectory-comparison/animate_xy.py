@@ -4,6 +4,7 @@ import argparse
 import csv
 import json
 from pathlib import Path
+from runpy import run_path
 
 from matplotlib import animation, patheffects, pyplot as plt
 from matplotlib.lines import Line2D
@@ -16,7 +17,7 @@ DURATION = 8
 FINAL_HOLD = 1.2
 
 
-def render(data, poses, output):
+def render(data, poses, output, fill_grass=False):
     world = json.loads((data / "073137-sfm-world-poses.json").read_text())
     if world["recording"] != CLIP + ".db3":
         raise ValueError("Expected the 073137 world frame")
@@ -43,6 +44,11 @@ def render(data, poses, output):
     lo, hi = extent.min(axis=0) - .40, extent.max(axis=0) + .40
     bounds = [lo[0], hi[0], lo[1], hi[1]]
     photo, _, _ = ground_mosaic(world, bounds, data)
+    if fill_grass:
+        overlay_script = (Path(__file__).resolve().parents[1]
+                          / "074200-panorama-overlay" / "make_overlay.py")
+        fill_texture = run_path(str(overlay_script))["fill_grass_texture"]
+        photo = fill_texture(np.rint(photo * 255).astype(np.uint8))
 
     fig, ax = plt.subplots(figsize=(12.8, 7.2), dpi=100, facecolor="white")
     fig.subplots_adjust(left=.10, right=.94, top=.83, bottom=.145)
@@ -102,5 +108,7 @@ if __name__ == "__main__":
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--poses", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--fill-grass", action="store_true",
+                        help="Repeat grass texture in uncovered areas for presentation")
     args = parser.parse_args()
-    render(args.data_dir, args.poses, args.output)
+    render(args.data_dir, args.poses, args.output, args.fill_grass)
