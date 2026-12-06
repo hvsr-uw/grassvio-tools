@@ -8,6 +8,8 @@ I used a single rigid transform per trajectory to align the camera pose at frame
 
 The start at RGB frame 2 has displacement `(0, 0, 0)` m for each trajectory. The ring marks that common position. The crosses show the estimates at frame 725, the last frame shared by the three exports.
 
+The [eight-second XY animation](figures/073137-xy-panorama-animation.mp4) reveals the three paths together on the grass mosaic from the same recording. Playback is compressed to fit the presentation. The motion advances at the timestamps of the 30 matched samples.
+
 | Pair | Median 3D separation | Median rotation difference |
 | --- | ---: | ---: |
 | RGB-D and IMU with drift mitigation | 4.2 mm | 0.08° |
@@ -34,6 +36,7 @@ Run these commands from this directory with Python 3.10 or newer and NumPy, SciP
 
 ```sh
 python make_figures.py --data-dir /path/to/073137-data --out-dir /path/to/073137-results
+python animate_xy.py --data-dir /path/to/073137-data --poses /path/to/073137-results/073137-matched-poses.csv --output /path/to/073137-results/figures/073137-xy-panorama-animation.mp4
 python plot_measured.py --poses /path/to/073137-results/073137-matched-poses.csv --out /path/to/073137-results/figures/073137-measured-trajectories.png
 python plot_imu_drift.py --data-dir /path/to/073137-data --out /path/to/073137-results/figures/073137-imu-drift.png
 pdflatex main.tex
