@@ -10,7 +10,7 @@ from matplotlib import animation, patheffects, pyplot as plt
 from matplotlib.lines import Line2D
 import numpy as np
 
-from make_figures import CLIP, IMU, INK, SOFT, STYLE, ground_mosaic
+from make_figures import CLIP, IMU, INK, STYLE, ground_mosaic
 
 FPS = 30
 DURATION = 8
@@ -50,38 +50,41 @@ def render(data, poses, output, fill_grass=False):
         fill_texture = run_path(str(overlay_script))["fill_grass_texture"]
         photo = fill_texture(np.rint(photo * 255).astype(np.uint8))
 
-    fig, ax = plt.subplots(figsize=(12.8, 7.2), dpi=100, facecolor="white")
-    fig.subplots_adjust(left=.10, right=.94, top=.83, bottom=.145)
-    fig.text(.10, .925, "Three paths around the same loop", fontsize=29, weight="bold", color=INK)
-    fig.text(.10, .875, "073137   ·   Top-down view", fontsize=15, color=SOFT)
+    fig, ax = plt.subplots(figsize=(8.25, 8), dpi=120, facecolor="#192523")
+    fig.subplots_adjust(left=.087, right=.992, top=.992, bottom=.075)
     ax.set_facecolor("#edf1f5")
     ax.imshow(photo, extent=bounds, origin="lower", alpha=.78, interpolation="bilinear")
     ax.set(xlim=bounds[:2], ylim=bounds[2:], aspect="equal",
            xlabel="World X (m)", ylabel="World Y (m)")
-    ax.tick_params(labelsize=11)
-    ax.xaxis.label.set_size(13)
-    ax.yaxis.label.set_size(13)
+    ax.tick_params(labelsize=10, colors="#edf5f2", length=3)
+    ax.xaxis.label.set(size=11, color="#edf5f2")
+    ax.yaxis.label.set(size=11, color="#edf5f2")
+    for spine in ax.spines.values():
+        spine.set_color("#374943")
 
     lines, heads, handles = {}, {}, []
     for index, channel in enumerate(channels):
         color, linestyle = STYLE[channel]
-        # The broad RGB-D stroke keeps its route visible under the closely
-        # overlapping IMU dots without shifting either trace on the map.
-        width = {"SfM": 3.0, "RGB-D": 4.3, IMU: 2.3}[channel]
+        # Keep RGB-D visible either side of the IMU dashes and between them.
+        # Both strokes are centered on the measured coordinates.
+        if channel == "RGB-D":
+            color, linestyle = "#e37419", "-"
+        elif channel == IMU:
+            color, linestyle = "#35f3db", (0, (2.3, 2.4))
+        width = {"SfM": 3.0, "RGB-D": 6.0, IMU: 2.6}[channel]
+        outline = "#103a37" if channel == IMU else "white"
         line, = ax.plot([], [], color=color, lw=width, ls=linestyle, zorder=3 + index)
-        if channel != IMU:
-            line.set_path_effects([patheffects.withStroke(linewidth=width + 2, foreground="white")])
+        line.set_path_effects([patheffects.withStroke(linewidth=width + 1.6, foreground=outline)])
         lines[channel] = line
         heads[channel], = ax.plot([], [], marker="o", ls="", ms=6, color=color,
                                   markeredgecolor="white", zorder=7 + index)
-        handles.append(Line2D([], [], color=color, ls=linestyle, lw=3, label=channel))
+        handles.append(Line2D([], [], color=color, ls=linestyle, lw=3,
+                              label="IMU" if channel == IMU else channel,
+                              path_effects=[patheffects.withStroke(linewidth=4.6, foreground=outline)]))
 
     ax.scatter(*anchor, s=68, color="white", edgecolor=INK, linewidth=1.5, zorder=11)
-    ax.annotate("Shared start", anchor, xytext=(9, 10), textcoords="offset points", fontsize=11,
-                zorder=12, path_effects=[patheffects.withStroke(linewidth=2.5, foreground="white")])
-    fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(.52, .035),
-               frameon=False, ncols=3, fontsize=13)
-    progress = fig.text(.94, .878, "", ha="right", fontsize=13, color=SOFT)
+    ax.legend(handles=handles, loc="upper center", ncols=3, fontsize=11,
+              facecolor="#192523", edgecolor="#374943", labelcolor="white", framealpha=.93)
 
     elapsed = (timestamps - timestamps[0]) / 1e9
     reveal_time = elapsed * (DURATION - FINAL_HOLD - .45) / elapsed[-1] + .45
@@ -92,13 +95,12 @@ def render(data, poses, output, fill_grass=False):
     writer = animation.FFMpegWriter(
         fps=FPS, codec="libx264", extra_args=["-crf", "21", "-pix_fmt", "yuv420p", "-movflags", "+faststart"],
     )
-    with writer.saving(fig, str(output), dpi=100):
+    with writer.saving(fig, str(output), dpi=120):
         for index, count in enumerate(samples):
             if index == 0 or count != samples[index - 1]:
                 for channel, points in xy.items():
                     lines[channel].set_data(points[:count].T)
                     heads[channel].set_data(points[count - 1:count].T)
-                progress.set_text(f"{count} / {len(rows)} shared samples")
             writer.grab_frame()
     plt.close(fig)
 
