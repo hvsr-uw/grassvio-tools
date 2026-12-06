@@ -1,0 +1,69 @@
+{
+  "recording": "20261119_073137",
+  "shared_start_frame": 2,
+  "last_compared_frame": 725,
+  "shared_frame_count": 30,
+  "shared_duration_s": 24.129065674,
+  "shared_start_displacement_m": {
+    "SfM": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "RGB-D": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "IMU with drift mitigation": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "rgbd_imu_exact_timestamp_count": 733,
+  "rgbd_last_frame": 734,
+  "rgbd_imu_as_written_median_angle_deg": 49.91381312707965,
+  "metrics_exclude_common_anchor": true,
+  "mosaic_frames": [
+    2,
+    225,
+    450,
+    675,
+    900
+  ],
+  "mosaic_path_coverage_m": {
+    "SfM": {
+      "image_supported_m": 3.846401849582067,
+      "plotted_total_m": 10.83422157137384
+    },
+    "RGB-D": {
+      "image_supported_m": 3.8386928862170944,
+      "plotted_total_m": 10.630375828845262
+    },
+    "IMU with drift mitigation": {
+      "image_supported_m": 3.851529387158763,
+      "plotted_total_m": 10.643163822360165
+    }
+  },
+  "pairs": {
+    "SfM / RGB-D": {
+      "median_separation_m": 0.06950067105285476,
+      "last_separation_m": 0.15101343691884853,
+      "median_rotation_difference_deg": 2.025938250949032,
+      "last_rotation_difference_deg": 4.0762503430589145
+    },
+    "SfM / IMU with drift mitigation": {
+      "median_separation_m": 0.0698282271463363,
+      "last_separation_m": 0.1487711362432234,
+      "median_rotation_difference_deg": 2.017003031823849,
+      "last_rotation_difference_deg": 4.055234111990894
+    },
+    "RGB-D / IMU with drift mitigation": {
+      "median_separation_m": 0.004249134081719652,
+      "last_separation_m": 0.0026011161546860197,
+      "median_rotation_difference_deg": 0.07801094001561931,
+      "last_rotation_difference_deg": 0.030902279282186765
+    }
+  }
+}
