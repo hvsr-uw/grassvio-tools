@@ -36,3 +36,13 @@ Across the 50 short pairs, the temporal check removed 7,101 matches after the fl
 The table gives the median of per-window median errors. All three methods needed a score for a window to count in the error comparison. The longer windows look better on that common subset, but the filtered fit was unavailable twice. On this clip, the temporal filter removed matches the baseline accepted, with little extra alignment gain beyond the flow check on the short pairs.
 
 [Per-window counts and errors](173701_window_results.csv)
+
+## Presentation replay
+
+`format_wind_clip.py` uses the annotated `173701-wind-tracks-three-checks.mp4` from the presentation handoff. It trims the original header and footer, keeps the full annotated image, and sets the legends beside the footage on a 16:9 canvas.
+
+```sh
+python format_wind_clip.py 173701-wind-tracks-three-checks.mp4 173701-wind-slide-cropped.mp4
+```
+
+The script uses FFmpeg, ffprobe, Pillow, and the DejaVu Sans fonts.
